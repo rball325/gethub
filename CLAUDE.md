@@ -6,12 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Home temperature monitoring system using a Hubitat hub. Two Python scripts run as systemd user services:
 
-- **`get_hub.py`** — polls the Hubitat REST API every 5 minutes, writes temperature readings to a CSV file at `~/.logs/monitoring/`
+- **`get_hub.py`** — reads initial temperatures from the Hubitat REST API, then listens on the hub's event WebSocket and appends a row to a monthly CSV file at `~/.logs/monitoring/` whenever a temperature changes
 - **`plot.py`** — Flask web server (port 5000) that serves a browser UI to select and plot CSV files using Plotly
 
 ## Running the scripts
 
-Run the monitoring script directly (polls forever):
+Run the monitoring script directly (runs forever):
 ```bash
 python3 get_hub.py
 ```
@@ -41,17 +41,18 @@ journalctl --user -u monitoring -f
 
 ## Architecture
 
-**Data flow:** `get_hub.py` → Hubitat API (192.168.0.108) → `~/.logs/monitoring/YYYY-MM-DD_HH-MM-SS.csv`
+**Data flow:** `get_hub.py` → Hubitat hub (`hubitat.local`): REST API for the initial values, then `wss://…/eventsocket` for updates → `~/.logs/monitoring/YYYY_MM.csv`
 
-**CSV format:** Each session creates one file. The first row is always the header (written when no temperature data is found yet — the hub returns devices in an order where headers are built on the first pass). Subsequent rows are timestamped readings. The `@Time` column is named with `@` to force alphabetical-first ordering, which matters because `plot.py` relies on `Object.keys(data)[0]` being the time axis after Flask's `jsonify` sorts keys.
+**CSV format:** One file per month; `get_hub.py` rolls over to a new file when the month changes and appends if the file already exists. The header row is written only when the file is new or empty, using the temperature device labels found in the initial REST poll. Each row is a timestamp plus the latest value for every sensor, written whenever any sensor reports a change (so rows are irregularly spaced, typically a few minutes apart). The `@Time` column is named with `@` to force alphabetical-first ordering, which matters because `plot.py` relies on `Object.keys(data)[0]` being the time axis after Flask's `jsonify` sorts keys.
 
-**Error handling:** Temperature readings outside 0–200°F are replaced with the previous valid value and logged to a paired `.err` file. Network failures retry after 3 seconds.
+**Error handling:** Temperature events outside 0–200°F are ignored (the previous value is kept) and logged to the month's `.err` file (`YYYY_MM.err`), along with WebSocket errors and closes. The WebSocket reconnects automatically after 5 seconds and sends a keepalive ping every 60 seconds to detect stalled connections.
 
-**Dependencies:** `get_hub.py` uses only stdlib. `plot.py` requires `flask` and `pandas`.
+**Dependencies:** `get_hub.py` requires `websocket-client`; `plot.py` requires `flask` and `pandas`. The services run the system `/usr/bin/python3`, so install these as Fedora packages (`python3-websocket-client`, `python3-flask`, `python3-pandas`) rather than with `pip install --user`. Packages installed with `pip --user` only work for one Python version, so a Fedora upgrade to a new Python version breaks both services.
 
 ## Key constants to know
 
 - Hubitat hub hostname: `hubitat.local` (mDNS, in `get_hub.py`)
-- Poll interval: 300 seconds (`get_hub.py:62`)
-- Web server port: 5000 (`plot.py:91`)
+- Hub API path and access token: `API_PATH` / `ACCESS_TOKEN` at the top of `get_hub.py`
+- WebSocket reconnect delay 5 s, keepalive ping 60 s (`ws_app.run_forever` in `get_hub.py`)
+- Web server port: 5000 (`plot.py:142`)
 - Data/log directory: `~/.logs/monitoring/`
