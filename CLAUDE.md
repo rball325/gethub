@@ -52,7 +52,7 @@ journalctl --user -u monitoring -f
 ## Key constants to know
 
 - Hubitat hub hostname: `hubitat.local` (mDNS, in `get_hub.py`)
-- Hub API path and access token: `API_PATH` / `ACCESS_TOKEN` at the top of `get_hub.py`
+- Hub API path: `API_PATH` in `get_hub.py`; Maker API access token is read from `~/.config/gethub/token` (not in git — `get_hub.py` fails at startup if it is missing)
 - WebSocket reconnect delay 5 s, keepalive ping 60 s (`ws_app.run_forever` in `get_hub.py`)
 - Web server port: 5000 (`plot.py:142`)
 - Data/log directory: `~/.logs/monitoring/`

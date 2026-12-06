@@ -6,10 +6,13 @@ import json
 import time
 import websocket
 
-ACCESS_TOKEN = '6dfc126c-428a-4984-9db9-bb483eb01cf3'
-API_PATH     = '/apps/api/129/devices/all'
+TOKEN_FILE = os.path.expanduser('~/.config/gethub/token')  # Maker API access token, kept out of git
+API_PATH   = '/apps/api/129/devices/all'
 
 def monitor():
+    with open(TOKEN_FILE) as tf:
+        ACCESS_TOKEN = tf.read().strip()
+
     hub_ip = socket.gethostbyname('hubitat.local')
     api_url = f'https://{hub_ip}{API_PATH}?access_token={ACCESS_TOKEN}'
     ws_url  = f'wss://{hub_ip}/eventsocket'
