@@ -13,18 +13,38 @@ def monitor():
     with open(TOKEN_FILE) as tf:
         ACCESS_TOKEN = tf.read().strip()
 
-    hub_ip = socket.gethostbyname('hubitat.local')
-    api_url = f'https://{hub_ip}{API_PATH}?access_token={ACCESS_TOKEN}'
-    ws_url  = f'wss://{hub_ip}/eventsocket'
+    fd = os.path.expanduser('~/.logs/monitoring')
+    if not os.path.exists(fd): os.makedirs(fd)
+
+    def log_err(msg):
+        efn = os.path.join(fd, time.strftime('%Y_%m') + '.err')
+        with open(efn, 'a') as ef:
+            print(f"{time.strftime('%m/%d/%Y %H:%M:%S')} {msg}", file=ef, flush=True)
 
     ssl_ctx = ssl.create_default_context()
     ssl_ctx.check_hostname = False
     ssl_ctx.verify_mode = ssl.CERT_NONE
 
-    # Initial poll to discover sensor names and current values
-    req = urllib.request.Request(api_url)
-    with urllib.request.urlopen(req, context=ssl_ctx) as response:
-        data = json.loads(response.read().decode('utf-8'))
+    # Resolve the hub and do the initial poll (sensor names and current values).
+    # Retry until it works: at boot, mDNS (hubitat.local) can take a few minutes.
+    failures = 0
+    while True:
+        try:
+            hub_ip = socket.gethostbyname('hubitat.local')
+            api_url = f'https://{hub_ip}{API_PATH}?access_token={ACCESS_TOKEN}'
+            req = urllib.request.Request(api_url)
+            with urllib.request.urlopen(req, context=ssl_ctx, timeout=30) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            break
+        except (OSError, ValueError) as e:
+            if failures == 0:
+                log_err(f"STARTUP ERROR (retrying every 5 s): {e}")
+            failures += 1
+            time.sleep(5)
+    if failures:
+        log_err(f"STARTUP OK after {failures} failed attempt(s)")
+
+    ws_url = f'wss://{hub_ip}/eventsocket'
 
     header  = ['@Time']  # must be alphabetically first, due to how Flask jsonify works!
     current = {}
@@ -34,9 +54,6 @@ def monitor():
                 label = item['label']
                 header.append(label)
                 current[label] = item['attributes']['temperature']
-
-    fd = os.path.expanduser('~/.logs/monitoring')
-    if not os.path.exists(fd): os.makedirs(fd)
 
     state = {'month': None, 'f': None}
 
