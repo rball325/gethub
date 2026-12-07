@@ -45,7 +45,7 @@ journalctl --user -u monitoring -f
 
 **CSV format:** One file per month; `get_hub.py` rolls over to a new file when the month changes and appends if the file already exists. The header row is written only when the file is new or empty, using the temperature device labels found in the initial REST poll. Each row is a timestamp plus the latest value for every sensor, written whenever any sensor reports a change (so rows are irregularly spaced, typically a few minutes apart). The `@Time` column is named with `@` to force alphabetical-first ordering, which matters because `plot.py` relies on `Object.keys(data)[0]` being the time axis after Flask's `jsonify` sorts keys.
 
-**Error handling:** Temperature events outside 0–200°F are ignored (the previous value is kept) and logged to the month's `.err` file (`YYYY_MM.err`), along with WebSocket errors and closes. The WebSocket reconnects automatically after 5 seconds and sends a keepalive ping every 60 seconds to detect stalled connections.
+**Error handling:** Temperature events outside 0–200°F are ignored (the previous value is kept) and logged to the month's `.err` file (`YYYY_MM.err`), along with WebSocket errors and closes. The WebSocket reconnects automatically after 5 seconds and sends a keepalive ping every 60 seconds to detect stalled connections. At startup, resolving `hubitat.local` and the initial REST poll are retried every 5 seconds until they succeed (mDNS can take a few minutes after boot); the first failure and the eventual recovery are logged to the `.err` file. The hub's IP is resolved only at startup, so the WebSocket reconnects to that same IP.
 
 **Dependencies:** `get_hub.py` requires `websocket-client`; `plot.py` requires `flask` and `pandas`. The services run the system `/usr/bin/python3`, so install these as Fedora packages (`python3-websocket-client`, `python3-flask`, `python3-pandas`) rather than with `pip install --user`. Packages installed with `pip --user` only work for one Python version, so a Fedora upgrade to a new Python version breaks both services.
 
@@ -54,5 +54,6 @@ journalctl --user -u monitoring -f
 - Hubitat hub hostname: `hubitat.local` (mDNS, in `get_hub.py`)
 - Hub API path: `API_PATH` in `get_hub.py`; Maker API access token is read from `~/.config/gethub/token` (not in git — `get_hub.py` fails at startup if it is missing)
 - WebSocket reconnect delay 5 s, keepalive ping 60 s (`ws_app.run_forever` in `get_hub.py`)
+- Startup retry delay 5 s, initial poll timeout 30 s (retry loop in `monitor()` in `get_hub.py`)
 - Web server port: 5000 (`plot.py:142`)
 - Data/log directory: `~/.logs/monitoring/`
